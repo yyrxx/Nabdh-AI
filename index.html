@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090d18">
+  <title>نَبض AI — محادثتك الذكية</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">✦</div>
+        <div><strong>نَبض <span>AI</span></strong><small>مساحة أفكارك الذكية</small></div>
+      </div>
+      <button class="new-chat" id="newChatBtn">＋ محادثة جديدة</button>
+      <div class="side-label">المحادثات الأخيرة</div>
+      <div class="history" id="historyList">
+        <div class="empty-history">محادثاتك الجديدة راح تظهر هنا</div>
+      </div>
+      <div class="sidebar-bottom">
+        <button class="settings-link" id="settingsBtn">⚙ إعدادات الاتصال</button>
+        <div class="profile"><div class="avatar">ح</div><div><b>مستخدم</b><small>نسخة تجريبية</small></div><span class="online-dot"></span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn mobile-menu" id="menuBtn" aria-label="القائمة">☰</button>
+        <div class="model-indicator"><span class="status-dot"></span><span id="modelLabel">مساعد الذكاء الاصطناعي</span></div>
+        <button class="icon-btn" id="topSettingsBtn" aria-label="الإعدادات">⚙</button>
+      </header>
+
+      <section class="chat-area" id="chatArea">
+        <div class="welcome" id="welcome">
+          <div class="welcome-orb">✦</div>
+          <p class="eyebrow">أهلاً بيك في نَبض</p>
+          <h1>شنو نكدر <span>نسوي اليوم؟</span></h1>
+          <p class="welcome-sub">اسأل، تعلّم، اكتب، أو خلّينا نفكر سوه.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="اشرحلي شلون أتعلم البرمجة من الصفر"> <span>⌘</span><b>تعلّم البرمجة</b><small>ابدأ من الصفر بخطوات واضحة</small></button>
+            <button class="suggestion" data-prompt="ساعدني أكتب فكرة مشروع موقع مميز"> <span>✎</span><b>ابتكر مشروع</b><small>حوّل فكرتك إلى خطة عمل</small></button>
+            <button class="suggestion" data-prompt="اشرحلي مفهوم الذكاء الاصطناعي بطريقة بسيطة"> <span>◈</span><b>افهم موضوع</b><small>شرح مبسط لأي فكرة</small></button>
+            <button class="suggestion" data-prompt="اكتبلي جدول دراسة منظم وواقعي"> <span>▦</span><b>نظّم وقتك</b><small>رتّب مهامك وأولوياتك</small></button>
+          </div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <textarea id="messageInput" rows="1" placeholder="اكتب رسالتك هنا..." aria-label="رسالتك"></textarea>
+          <div class="composer-bottom">
+            <span class="hint">Enter للإرسال · Shift + Enter لسطر جديد</span>
+            <button class="send-btn" id="sendBtn" type="submit" aria-label="إرسال">↑</button>
+          </div>
+        </form>
+        <p class="disclaimer">قد يخطئ الذكاء الاصطناعي أحياناً. تحقّق من المعلومات المهمة.</p>
+      </footer>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-head"><div><p class="eyebrow">التخصيص</p><h2 id="settingsTitle">إعدادات الاتصال</h2></div><button class="icon-btn" id="closeSettings">✕</button></div>
+      <p class="settings-note">اربط الموقع بمزوّد يدعم واجهة OpenAI-compatible حتى تقدر تراسل نموذجاً حقيقياً.</p>
+      <label>رابط API</label>
+      <input id="apiUrl" type="url" placeholder="https://api.example.com/v1/chat/completions">
+      <label>اسم النموذج</label>
+      <input id="modelName" type="text" placeholder="اسم النموذج، مثال: model-name">
+      <label>مفتاح API</label>
+      <input id="apiKey" type="password" placeholder="ألصق مفتاح API هنا" autocomplete="off">
+      <div class="security-note">تنبيه: هذا إصدار واجهة أمامية. المفتاح يُحفظ محلياً بهذا المتصفح ويُرسل من جهازك مباشرةً إلى المزوّد؛ لا تستخدم مفتاحاً سرياً أو إنتاجياً. للنشر العام، أنشئ Backend وسيطاً يحفظ المفتاح على الخادم.</div>
+      <div class="modal-actions"><button class="secondary-btn" id="clearSettings">مسح الإعدادات</button><button class="primary-btn" id="saveSettings">حفظ الإعدادات</button></div>
+      <p class="save-status" id="saveStatus" role="status"></p>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
