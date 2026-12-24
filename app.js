@@ -107,7 +107,7 @@ async function send() {
   $("status").textContent = DEFAULT_STATUS;
   list.querySelectorAll(".error").forEach(n => n.remove());
   const userNode = add("user", content);
-  const reply = el("div", "message assistant", "لحظة…");
+  const reply = el("div", "message assistant", "...");
   list.append(reply);
   input.value = ""; resize(); toBottom();
 
