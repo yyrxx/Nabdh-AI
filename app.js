@@ -1,760 +1,166 @@
-
 "use strict";
+const API_URL = "https://nabdh-ai-backend.hdtvanlll.workers.dev/api/chat";
+const STORE = "nabdh_conversations_v2", ACTIVE = "nabdh_active_conversation_v2";
+const $ = id => document.getElementById(id);
+const input = $("messageInput"), list = $("messages"), chat = $("chat"), sidebar = $("sidebar");
+const DEFAULT_STATUS = $("status").textContent;
+let conversations = load();
+let current = conversations.find(c => c.id === read(ACTIVE)) || blank();
+let controller = null;
 
-/* =========================================================
-   NABDH AI — Frontend Application
-   Backend: Cloudflare Workers
-   Model: NVIDIA Nemotron 3 Ultra 550B
-   ========================================================= */
-
-const API_URL =
-  "https://nabdh-ai-backend.hdtvanlll.workers.dev/api/chat";
-
-const STORAGE_KEYS = {
-  conversations: "nabdh_conversations_v2",
-  activeId: "nabdh_active_conversation_v2",
-  apiUrl: "nabdh_backend_url",
-  model: "nabdh_model_name"
-};
-
-const $ = (id) => document.getElementById(id);
-
-const elements = {
-  messages: $("messages"),
-  input: $("messageInput"),
-  welcome: $("welcome"),
-  sendBtn: $("sendBtn"),
-  chatForm: $("chatForm"),
-  settingsModal: $("settingsModal"),
-  historyList: $("historyList"),
-  sidebar: $("sidebar"),
-  modelLabel: $("modelLabel"),
-  apiUrl: $("apiUrl"),
-  modelName: $("modelName"),
-  apiKey: $("apiKey"),
-  saveStatus: $("saveStatus")
-};
-
-let conversations = loadConversations();
-let activeConversationId =
-  localStorage.getItem(STORAGE_KEYS.activeId) || null;
-
-let activeConversation = null;
-let busy = false;
-
-const DEFAULT_MODEL = "NVIDIA Nemotron 3 Ultra 550B";
-const MAX_HISTORY = 30;
-const MAX_MESSAGES = 100;
-
-/* =========================================================
-   STORAGE
-   ========================================================= */
-
-function loadConversations() {
+function read(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function load() {
   try {
-    const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEYS.conversations) || "[]"
-    );
-
-    if (!Array.isArray(saved)) return [];
-
-    return saved
-      .filter(c =>
-        c &&
-        typeof c.id === "string" &&
-        Array.isArray(c.messages)
-      )
-      .slice(0, MAX_HISTORY);
-  } catch (error) {
-    console.error("Failed to load conversations:", error);
-    return [];
-  }
+    const data = JSON.parse(read(STORE) || "[]");
+    return Array.isArray(data) ? data.filter(c => c && Array.isArray(c.messages) && c.messages.length) : [];
+  } catch { return []; }
 }
-
-function saveConversations() {
+function blank() {
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2), title: "محادثة جديدة", messages: [] };
+}
+function save() {
   try {
-    localStorage.setItem(
-      STORAGE_KEYS.conversations,
-      JSON.stringify(conversations.slice(0, MAX_HISTORY))
-    );
-
-    if (activeConversationId) {
-      localStorage.setItem(
-        STORAGE_KEYS.activeId,
-        activeConversationId
-      );
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.activeId);
-    }
-  } catch (error) {
-    console.error("Failed to save conversations:", error);
-    showStatus("تعذّر حفظ المحادثات. قد تكون مساحة التخزين ممتلئة.");
-  }
+    localStorage.setItem(STORE, JSON.stringify(conversations.slice(0, 30)));
+    localStorage.setItem(ACTIVE, current.id);
+  } catch { $("status").textContent = "تعذّر الحفظ، احذف محادثات قديمة."; }
 }
-
-function getBackendUrl() {
-  const saved = localStorage.getItem(STORAGE_KEYS.apiUrl);
-
-  return (saved || API_URL).trim().replace(/\/+$/, "");
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
-
-function getModelName() {
-  return (
-    localStorage.getItem(STORAGE_KEYS.model) ||
-    DEFAULT_MODEL
-  );
-}
-
-function createConversation() {
-  return {
-    id: createId(),
-    title: "محادثة جديدة",
-    messages: [],
-    createdAt: Date.now(),
-    updatedAt: Date.now()
+function copyButton(text) {
+  const b = el("button", "copy", "نسخ");
+  b.type = "button";
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "انتسخ"; }
+    catch { b.textContent = "ما انتسخ"; }
+    setTimeout(() => (b.textContent = "نسخ"), 1500);
   };
+  return b;
 }
-
-function createId() {
-  if (window.crypto?.randomUUID) {
-    return window.crypto.randomUUID();
-  }
-
-  return (
-    Date.now().toString(36) +
-    Math.random().toString(36).slice(2)
-  );
-}
-
-function findConversation(id) {
-  return conversations.find(c => c.id === id) || null;
-}
-
-function saveActiveConversation() {
-  if (!activeConversation) return;
-
-  activeConversation.updatedAt = Date.now();
-
-  const index = conversations.findIndex(
-    c => c.id === activeConversation.id
-  );
-
-  if (index === -1) {
-    conversations.unshift(activeConversation);
-  } else {
-    conversations[index] = activeConversation;
-  }
-
-  conversations.sort((a, b) => b.updatedAt - a.updatedAt);
-
-  conversations = conversations.slice(0, MAX_HISTORY);
-
-  saveConversations();
-  renderHistory();
-}
-
-/* =========================================================
-   UI HELPERS
-   ========================================================= */
-
-function showStatus(message) {
-  if (elements.saveStatus) {
-    elements.saveStatus.textContent = message;
-  }
-}
-
-function setBusy(state) {
-  busy = state;
-
-  if (elements.sendBtn) {
-    elements.sendBtn.disabled = state;
-  }
-
-  if (elements.input) {
-    elements.input.disabled = state;
-  }
-
-  document.body.classList.toggle("is-loading", state);
-}
-
-function scrollToBottom() {
-  if (!elements.messages) return;
-
-  elements.messages.scrollTop =
-    elements.messages.scrollHeight;
-}
-
-function showWelcome(show) {
-  if (!elements.welcome) return;
-
-  elements.welcome.style.display = show ? "block" : "none";
-}
-
-function clearMessages() {
-  if (!elements.messages) return;
-
-  elements.messages.innerHTML = "";
-}
-
-function setModelLabel() {
-  if (!elements.modelLabel) return;
-
-  elements.modelLabel.textContent = getModelName();
-}
-
-function formatError(error) {
-  const message = error?.message || "حدث خطأ غير معروف.";
-
-  if (
-    message.includes("Failed to fetch") ||
-    message.includes("NetworkError")
-  ) {
-    return "تعذّر الوصول إلى الخادم. تحقق من اتصال الإنترنت وحاول مجدداً.";
-  }
-
-  if (message.includes("AbortError")) {
-    return "استغرق الطلب وقتاً أطول من المتوقع. حاول مرة ثانية.";
-  }
-
-  return message;
-}
-
-/* =========================================================
-   MESSAGE RENDERING
-   ========================================================= */
-
-function addMessage(role, content, options = {}) {
-  if (!elements.messages) return null;
-
-  showWelcome(false);
-
-  const row = document.createElement("div");
-  row.className = `message ${role}`;
-
-  const avatar = document.createElement("div");
-  avatar.className = "message-avatar";
-  avatar.textContent = role === "user" ? "أنت" : "✦";
-
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-
-  // textContent prevents HTML/script injection.
-  bubble.textContent = content;
-
-  if (options.error) {
-    bubble.classList.add("message-error");
-  }
-
-  row.append(avatar, bubble);
-  elements.messages.appendChild(row);
-
-  scrollToBottom();
-
-  return bubble;
-}
-
-function renderConversation(conversation) {
-  clearMessages();
-
-  activeConversation = conversation;
-  activeConversationId = conversation.id;
-
-  showWelcome(conversation.messages.length === 0);
-
-  conversation.messages.forEach(message => {
-    addMessage(message.role, message.content, {
-      error: message.error === true
-    });
+// textContent فقط، حتى ما يصير حقن HTML
+function fill(node, text, role) {
+  node.textContent = "";
+  if (role === "user") { node.textContent = text; return; }
+  text.split("```").forEach((part, i) => {
+    if (i % 2) {
+      const code = part.replace(/^[\w+#-]*\n/, "");
+      node.append(el("pre", "", code), copyButton(code));
+    } else if (part.trim()) node.append(el("span", "", part.trim()));
   });
-
-  saveConversations();
-  renderHistory();
-
-  if (window.innerWidth <= 760 && elements.sidebar) {
-    elements.sidebar.classList.remove("open");
-  }
+  node.append(copyButton(text));
 }
-
-/* =========================================================
-   CONVERSATION HISTORY
-   ========================================================= */
-
+function add(role, text) {
+  const node = el("div", "message " + role);
+  fill(node, text, role);
+  list.append(node);
+  return node;
+}
+const toBottom = () => (chat.scrollTop = chat.scrollHeight);
+function render() {
+  list.textContent = "";
+  current.messages.forEach(m => add(m.role, m.content));
+  $("welcome").hidden = current.messages.length > 0;
+  renderHistory();
+  toBottom();
+}
 function renderHistory() {
-  const list = elements.historyList;
-
-  if (!list) return;
-
-  list.innerHTML = "";
-
-  if (!conversations.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-history";
-    empty.textContent = "محادثاتك الجديدة راح تظهر هنا";
-    list.appendChild(empty);
-    return;
-  }
-
-  conversations.forEach(conversation => {
-    const item = document.createElement("button");
-
-    item.type = "button";
-    item.className = "history-item";
-
-    if (conversation.id === activeConversationId) {
-      item.classList.add("active");
-    }
-
-    item.textContent =
-      conversation.title || "محادثة جديدة";
-
-    item.title = item.textContent;
-
-    item.addEventListener("click", () => {
-      if (busy) return;
-
-      saveActiveConversation();
-      renderConversation(conversation);
-    });
-
-    list.appendChild(item);
+  const box = $("historyList"), q = $("search").value.trim().toLowerCase();
+  box.textContent = "";
+  conversations.filter(c => String(c.title).toLowerCase().includes(q)).forEach(c => {
+    const row = el("div", "item" + (c.id === current.id ? " active" : ""));
+    const open = el("button", "open", c.title), del = el("button", "del", "حذف");
+    open.onclick = () => { if (controller) return; current = c; save(); render(); menu(false); };
+    del.onclick = () => {
+      if (controller || !confirm("تحذف هاي المحادثة؟")) return;
+      conversations = conversations.filter(x => x !== c);
+      if (current === c) current = blank();
+      save(); render();
+    };
+    row.append(open, del);
+    box.append(row);
   });
+  if (!box.children.length) box.textContent = q ? "ماكو نتائج" : "محادثاتك تظهر هنا";
 }
-
-function updateConversationTitle(conversation) {
-  if (!conversation || conversation.messages.length === 0) {
-    return;
-  }
-
-  const firstUserMessage = conversation.messages.find(
-    message => message.role === "user"
-  );
-
-  if (!firstUserMessage) return;
-
-  const title = firstUserMessage.content
-    .replace(/\s+/g, " ")
-    .trim();
-
-  conversation.title =
-    title.length > 38
-      ? title.slice(0, 38) + "..."
-      : title;
+function menu(open) {
+  sidebar.classList.toggle("open", open);
+  $("backdrop").hidden = !open;
+  $("menuBtn").setAttribute("aria-expanded", open);
 }
-
-/* =========================================================
-   NEW CHAT
-   ========================================================= */
-
-function newChat() {
-  if (busy) return;
-
-  saveActiveConversation();
-
-  activeConversation = createConversation();
-  activeConversationId = activeConversation.id;
-
-  conversations.unshift(activeConversation);
-  conversations = conversations.slice(0, MAX_HISTORY);
-
-  saveConversations();
-
-  clearMessages();
-  showWelcome(true);
-  renderHistory();
-
-  if (elements.input) {
-    elements.input.value = "";
-    elements.input.style.height = "auto";
-    elements.input.focus();
-  }
+function resize() {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight + 2, 160) + "px";
 }
-
-/* =========================================================
-   SETTINGS
-   ========================================================= */
-
-function openSettings() {
-  const modal = elements.settingsModal;
-
-  if (!modal) return;
-
-  if (elements.apiUrl) {
-    elements.apiUrl.value = getBackendUrl();
-  }
-
-  if (elements.modelName) {
-    elements.modelName.value = getModelName();
-  }
-
-  // The NVIDIA API key must never be stored in the browser.
-  if (elements.apiKey) {
-    elements.apiKey.value = "";
-    elements.apiKey.disabled = true;
-    elements.apiKey.placeholder =
-      "مفتاح NVIDIA محفوظ بأمان داخل Cloudflare";
-  }
-
-  showStatus("");
-  modal.hidden = false;
+function setBusy(on) {
+  document.body.classList.toggle("busy", on);
+  $("sendBtn").textContent = on ? "إيقاف" : "إرسال";
 }
+async function send() {
+  const content = input.value.trim();
+  if (!content || controller) return;
+  const conversation = current;
+  const message = { role: "user", content };
+  conversation.messages.push(message);
+  $("welcome").hidden = true;
+  $("status").textContent = DEFAULT_STATUS;
+  list.querySelectorAll(".error").forEach(n => n.remove());
+  const userNode = add("user", content);
+  const reply = el("div", "message assistant", "لحظة…");
+  list.append(reply);
+  input.value = ""; resize(); toBottom();
 
-function closeSettings() {
-  if (elements.settingsModal) {
-    elements.settingsModal.hidden = true;
-  }
-}
-
-function saveSettings() {
-  const backendUrl = elements.apiUrl?.value.trim();
-  const modelName = elements.modelName?.value.trim();
-
-  if (backendUrl) {
-    try {
-      const parsed = new URL(backendUrl);
-
-      if (parsed.protocol !== "https:") {
-        showStatus("يجب استخدام رابط HTTPS آمن.");
-        return;
-      }
-
-      localStorage.setItem(
-        STORAGE_KEYS.apiUrl,
-        backendUrl.replace(/\/+$/, "")
-      );
-    } catch {
-      showStatus("رابط الخادم غير صحيح.");
-      return;
-    }
-  }
-
-  if (modelName) {
-    localStorage.setItem(STORAGE_KEYS.model, modelName);
-  }
-
-  // Never save an API key in localStorage.
-  if (elements.apiKey) {
-    elements.apiKey.value = "";
-  }
-
-  setModelLabel();
-  showStatus("تم حفظ الإعدادات بنجاح.");
-
-  setTimeout(closeSettings, 800);
-}
-
-function clearSettings() {
-  localStorage.removeItem(STORAGE_KEYS.apiUrl);
-  localStorage.removeItem(STORAGE_KEYS.model);
-
-  if (elements.apiUrl) {
-    elements.apiUrl.value = API_URL;
-  }
-
-  if (elements.modelName) {
-    elements.modelName.value = DEFAULT_MODEL;
-  }
-
-  if (elements.apiKey) {
-    elements.apiKey.value = "";
-  }
-
-  setModelLabel();
-  showStatus("تمت إعادة الإعدادات الافتراضية.");
-}
-
-/* =========================================================
-   BACKEND COMMUNICATION
-   ========================================================= */
-
-async function requestAI(messages) {
-  const controller = new AbortController();
-
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 120000);
-
+  controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
+  setBusy(true);
   try {
-    const response = await fetch(getBackendUrl(), {
+    const response = await fetch(API_URL, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
-      body: JSON.stringify({
-        messages: messages.map(message => ({
-          role: message.role,
-          content: message.content
-        }))
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: conversation.messages.slice(-20).map(({ role, content }) => ({ role, content })) }),
       signal: controller.signal
     });
-
-    const rawResponse = await response.text();
-
-    let data = {};
-
-    try {
-      data = rawResponse ? JSON.parse(rawResponse) : {};
-    } catch {
-      throw new Error("الخادم أرسل استجابة غير مفهومة.");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || typeof data.reply !== "string") {
+      throw new Error(typeof data.error === "string" ? data.error : "الخادم ما رجّع جواب.");
     }
-
-    if (!response.ok) {
-      const errorMessage =
-        data?.error?.message ||
-        data?.error ||
-        data?.message ||
-        `خطأ من الخادم: HTTP ${response.status}`;
-
-      throw new Error(
-        typeof errorMessage === "string"
-          ? errorMessage
-          : JSON.stringify(errorMessage)
-      );
-    }
-
-    const answer =
-      data.reply ??
-      data.answer ??
-      data.content ??
-      data.choices?.[0]?.message?.content;
-
-    if (typeof answer !== "string" || !answer.trim()) {
-      throw new Error("الخادم لم يرجع نص جواب صالح.");
-    }
-
-    return answer.trim();
-
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-/* =========================================================
-   SEND MESSAGE
-   ========================================================= */
-
-async function sendMessage(text) {
-  const content = String(text || "").trim();
-
-  if (!content || busy) return;
-
-  if (!activeConversation) {
-    activeConversation = createConversation();
-    activeConversationId = activeConversation.id;
-  }
-
-  if (activeConversation.messages.length >= MAX_MESSAGES) {
-    showStatus("وصلت المحادثة للحد الأقصى من الرسائل. افتح محادثة جديدة.");
-    return;
-  }
-
-  if (elements.input) {
-    elements.input.value = "";
-    elements.input.style.height = "auto";
-  }
-
-  const userMessage = {
-    role: "user",
-    content,
-    timestamp: Date.now()
-  };
-
-  activeConversation.messages.push(userMessage);
-
-  addMessage("user", content);
-
-  updateConversationTitle(activeConversation);
-  saveActiveConversation();
-
-  setBusy(true);
-
-  const replyBubble = addMessage(
-    "assistant",
-    "جاري التفكير..."
-  );
-
-  try {
-    const answer = await requestAI(
-      activeConversation.messages
-    );
-
-    if (replyBubble) {
-      replyBubble.textContent = answer;
-    }
-
-    activeConversation.messages.push({
-      role: "assistant",
-      content: answer,
-      timestamp: Date.now()
-    });
-
-    saveActiveConversation();
-
+    conversation.messages.push({ role: "assistant", content: data.reply });
+    if (conversation.messages.length === 2) conversation.title = content.slice(0, 38);
+    conversations = [conversation, ...conversations.filter(c => c !== conversation)];
+    fill(reply, data.reply, "assistant");
+    save(); renderHistory();
+    reply.scrollIntoView({ block: "start" });
   } catch (error) {
-    console.error("Nabdh AI request failed:", error);
-
-    const errorMessage = formatError(error);
-
-    if (replyBubble) {
-      replyBubble.textContent =
-        `تعذّر الحصول على الرد.\n\n${errorMessage}`;
-      replyBubble.classList.add("message-error");
-    }
-
-    // Failed responses are not added to the conversation history.
-    activeConversation.messages =
-      activeConversation.messages.filter(
-        message => message !== userMessage
-      );
-
-    saveActiveConversation();
-
+    conversation.messages.pop();
+    userNode.remove();
+    input.value = content; resize();
+    reply.className = "message error";
+    reply.textContent = timedOut ? "طوّل الطلب. اضغط إرسال وجرّب مرة ثانية."
+      : error.name === "AbortError" ? "وقّفت الطلب."
+      : error instanceof TypeError ? "ماكو اتصال بالخادم. تأكد من الإنترنت."
+      : error.message;
+    toBottom();
   } finally {
+    clearTimeout(timer);
+    controller = null;
     setBusy(false);
-
-    if (elements.input) {
-      elements.input.focus();
-    }
   }
 }
 
-/* =========================================================
-   INPUT EVENTS
-   ========================================================= */
-
-if (elements.chatForm) {
-  elements.chatForm.addEventListener("submit", event => {
-    event.preventDefault();
-
-    if (!elements.input) return;
-
-    sendMessage(elements.input.value);
-  });
-}
-
-if (elements.input) {
-  elements.input.addEventListener("keydown", event => {
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.isComposing
-    ) {
-      event.preventDefault();
-
-      if (elements.chatForm?.requestSubmit) {
-        elements.chatForm.requestSubmit();
-      } else {
-        sendMessage(elements.input.value);
-      }
-    }
-  });
-
-  elements.input.addEventListener("input", () => {
-    elements.input.style.height = "auto";
-
-    elements.input.style.height =
-      Math.min(elements.input.scrollHeight, 160) + "px";
-  });
-}
-
-/* =========================================================
-   BUTTON EVENTS
-   ========================================================= */
-
-$("newChatBtn")?.addEventListener("click", newChat);
-
-$("settingsBtn")?.addEventListener(
-  "click",
-  openSettings
-);
-
-$("topSettingsBtn")?.addEventListener(
-  "click",
-  openSettings
-);
-
-$("closeSettings")?.addEventListener(
-  "click",
-  closeSettings
-);
-
-$("saveSettings")?.addEventListener(
-  "click",
-  saveSettings
-);
-
-$("clearSettings")?.addEventListener(
-  "click",
-  clearSettings
-);
-
-$("menuBtn")?.addEventListener("click", () => {
-  elements.sidebar?.classList.toggle("open");
-});
-
-/* =========================================================
-   SUGGESTED PROMPTS
-   ========================================================= */
-
-document.querySelectorAll(".suggestion").forEach(button => {
-  button.addEventListener("click", () => {
-    if (busy) return;
-
-    const prompt = button.dataset.prompt;
-
-    if (!prompt || !elements.input) return;
-
-    elements.input.value = prompt;
-    sendMessage(prompt);
-  });
-});
-
-/* =========================================================
-   MODAL EVENTS
-   ========================================================= */
-
-if (elements.settingsModal) {
-  elements.settingsModal.addEventListener("click", event => {
-    if (event.target === elements.settingsModal) {
-      closeSettings();
-    }
-  });
-}
-
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    closeSettings();
+$("chatForm").onsubmit = e => { e.preventDefault(); controller ? controller.abort() : send(); };
+input.oninput = resize;
+input.onkeydown = e => {
+  // بالموبايل Enter ينزل سطر
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) {
+    e.preventDefault(); send();
   }
-});
-
-/* =========================================================
-   INITIALIZATION
-   ========================================================= */
-
-function initializeApp() {
-  setModelLabel();
-
-  if (activeConversationId) {
-    const savedConversation = findConversation(
-      activeConversationId
-    );
-
-    if (savedConversation) {
-      renderConversation(savedConversation);
-    } else {
-      activeConversation = createConversation();
-      activeConversationId = activeConversation.id;
-      showWelcome(true);
-    }
-  } else {
-    activeConversation = createConversation();
-    activeConversationId = activeConversation.id;
-    showWelcome(true);
-  }
-
-  renderHistory();
-  saveConversations();
-}
-
-initializeApp();
+};
+$("newChatBtn").onclick = () => { if (controller) return; current = blank(); input.value = ""; resize(); render(); menu(false); input.focus(); };
+$("menuBtn").onclick = () => menu(true);
+$("backdrop").onclick = () => menu(false);
+$("search").oninput = renderHistory;
+document.addEventListener("keydown", e => { if (e.key === "Escape") menu(false); });
+document.querySelectorAll(".suggestion").forEach(b => (b.onclick = () => { input.value = b.textContent; send(); }));
+render();
